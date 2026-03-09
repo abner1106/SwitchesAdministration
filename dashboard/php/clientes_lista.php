@@ -298,11 +298,11 @@ foreach ($clientes as $cliente) {
                                 </td>
                                 <td>
                                     <div class="acciones">
-                                        <a href="cliente_detalle.php?id=<?= $cliente['id'] ?>" class="btn-icon"
+                                        <a href="visualizar_cliente.php?id=<?= $cliente['id'] ?>" class="btn-icon"
                                             title="Ver detalles">
                                             <i class="fas fa-eye"></i>
                                         </a>
-                                        <a href="cliente_editar.php?id=<?= $cliente['id'] ?>" class="btn-icon"
+                                        <a href="editar_cliente.php?id=<?= $cliente['id'] ?>" class="btn-icon"
                                             title="Editar">
                                             <i class="fas fa-edit"></i>
                                         </a>
@@ -316,7 +316,7 @@ foreach ($clientes as $cliente) {
                                                 <i class="fas fa-pause"></i>
                                             </a>
                                         <?php endif; ?>
-                                        <a href="cliente_eliminar.php?id=<?= $cliente['id'] ?>" class="btn-icon danger"
+                                        <a href="eliminar_cliente.php?id=<?= $cliente['id'] ?>" class="btn-icon danger"
                                             title="Eliminar" onclick="return confirm('¿Eliminar cliente?')">
                                             <i class="fas fa-trash"></i>
                                         </a>

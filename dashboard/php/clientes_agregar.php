@@ -106,7 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $mikrotik_id
             ]);
 
-            // 3. CONFIGURAR EN MIKROTIK
+            // 3. CONFIGURAR EN MIKROTIK (VERSIÓN ESTÁTICA - SIN DHCP)
             if ($mikrotik) {
                 $API = new RouterosAPI();
                 $API->debug = false;
@@ -117,18 +117,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $nombre_cliente = "$nombre1 $apellido_paterno";
 
-                    // PASO 1: Agregar lease estático DHCP (opcional, si tiene MAC)
-                    if (!empty($mac_address)) {
-                        $API->comm('/ip/dhcp-server/lease/add', [
-                            'address' => $ip_asignada,
-                            'mac-address' => $mac_address,
-                            'comment' => $nombre_cliente,
-                            'disabled' => 'no'
-                        ]);
-                    }
+                    // ✅ PASO 1: Crear ARP estático (cliente ESTÁTICO)
+                    // Si no hay MAC, usar placeholder
+                    $mac_final = !empty($mac_address) ? $mac_address : '00:00:00:00:00:00';
+                    $interfaz_final = !empty($puerto_mikrotik) ? $puerto_mikrotik : 'ether2';
 
-                    // PASO 2: Crear SIMPLE QUEUE para control de velocidad
-                    // Convertir velocidad a formato MikroTik (ej: "20M" -> "20M")
+                    $API->comm('/ip/arp/add', [
+                        'address' => $ip_asignada,
+                        'mac-address' => $mac_final,
+                        'interface' => $interfaz_final,
+                        'comment' => $nombre_cliente
+                    ]);
+
+                    // ✅ PASO 2: Crear SIMPLE QUEUE para control de velocidad
                     $max_limit = $velocidad_plan . '/' . $velocidad_plan; // Download/Upload
 
                     $API->comm('/queue/simple/add', [
@@ -139,18 +140,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'disabled' => 'no'
                     ]);
 
-                    // PASO 3: Opcional - ARP binding si tiene puerto específico
-                    if (!empty($puerto_mikrotik)) {
-                        $API->comm('/ip/arp/add', [
-                            'address' => $ip_asignada,
-                            'mac-address' => $mac_address ?: '00:00:00:00:00:00',
-                            'interface' => $puerto_mikrotik,
-                            'comment' => $nombre_cliente
-                        ]);
-                    }
-
                     $API->disconnect();
-                    $mensaje = "✅ Cliente creado exitosamente en MikroTik con velocidad {$velocidad_plan}";
+                    $mensaje = "✅ Cliente ESTÁTICO creado exitosamente en MikroTik con velocidad {$velocidad_plan}";
                 } else {
                     $mensaje = "⚠️ Cliente guardado en BD pero NO se pudo conectar al MikroTik";
                 }
@@ -277,14 +268,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <div class="form-group">
                                 <label><i class="fas fa-network-wired"></i> MAC Address</label>
                                 <input type="text" name="mac_address" placeholder="Ej: 00:11:22:33:44:55">
-                                <small>Opcional - Para DHCP estático</small>
+                                <small>Opcional - Si no se proporciona, se usará 00:00:00:00:00:00</small>
                             </div>
                         </div>
 
                         <div class="form-group">
                             <label><i class="fas fa-plug"></i> Puerto Físico</label>
-                            <input type="text" name="puerto_mikrotik" placeholder="Ej: ether2, wlan1">
-                            <small>Puerto donde se conecta el cliente (opcional)</small>
+                            <input type="text" name="puerto_mikrotik" placeholder="Ej: ether2, wlan1" value="ether2">
+                            <small>Puerto donde se conecta el cliente (por defecto: ether2)</small>
                         </div>
                     </div>
 
@@ -348,11 +339,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <ul>
                             <li><i class="fas fa-check-circle"></i> <strong>Simple Queue</strong> con límite de
                                 velocidad según el plan</li>
-                            <li><i class="fas fa-check-circle"></i> <strong>IP estática</strong> asignada al cliente
+                            <li><i class="fas fa-check-circle"></i> <strong>IP estática (ARP)</strong> asignada al
+                                cliente
                             </li>
-                            <li><i class="fas fa-check-circle"></i> <strong>DHCP lease</strong> (si se proporciona MAC)
-                            </li>
-                            <li><i class="fas fa-check-circle"></i> <strong>ARP entry</strong> (si se especifica puerto)
+                            <li><i class="fas fa-check-circle"></i> <strong>No se usa DHCP</strong> - Cliente estático
                             </li>
                         </ul>
                     </div>
@@ -363,7 +353,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     <div class="form-actions">
                         <button type="submit" class="btn-primary">
-                            <i class="fas fa-save"></i> Crear Cliente en MikroTik
+                            <i class="fas fa-save"></i> Crear Cliente Estático
                         </button>
                         <a href="clientes.php" class="btn-secondary">
                             <i class="fas fa-times"></i> Cancelar

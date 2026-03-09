@@ -1,5 +1,4 @@
 <?php
-
 //verificar sesión
 session_start();
 require_once 'conexion.php';
@@ -14,12 +13,11 @@ if (!isset($_SESSION['admin_id'])) {
 $stmt = $conn->query("SELECT * FROM mikrotiks WHERE estado = 1 ORDER BY nombre");
 $mikrotiks = $stmt->fetchAll();
 
-// Inicializar estadísticas
-
+// Inicializar estadísticas - CORREGIDO
 $stats = [
     'router' => [],
-    'interfaces_activas' => 1,
-    'clientes_conectados' => 1,
+    'interfaces_activas' => 0,
+    'clientes_conectados' => 0,
     'interfaces' => [],
     'clientes' => []
 ];
@@ -63,51 +61,40 @@ if (!empty($mikrotiks)) {
             $stats['interfaces_activas'] = count($interfaces);
             $stats['interfaces'] = $API->comm('/interface/print');
 
-            // ✅ Obtener TODOS los clientes conectados
-            // 1. Clientes DHCP activos
-            $leases = $API->comm('/ip/dhcp-server/lease/print', [
-                '?disabled' => 'no'
-            ]);
+            // ✅ 1. Obtener TODOS los clientes DHCP (leases)
+            $leases = $API->comm('/ip/dhcp-server/lease/print');
 
-            // 2. IPs fijas (entradas ARP estáticas)
+            // ✅ 2. Obtener TODAS las IPs fijas (entradas ARP estáticas)
             $arp_entries = $API->comm('/ip/arp/print', [
-                '?dynamic' => 'no',
-                '?invalid' => 'no'
+                '?dynamic' => 'no'
             ]);
 
-            // 3. Combinar todos los clientes
+            // ✅ 3. Combinar TODOS los clientes
             $todos_clientes = [];
+            $ips_vistas = [];
 
-            // Agregar leases
+            // Agregar leases DHCP
             foreach ($leases as $lease) {
-                $lease['tipo'] = 'IP Fija';  // Los leases estáticos son IPs fijas
                 if (!empty($lease['address'])) {
+                    $lease['tipo'] = 'DHCP';
+                    $lease['display_name'] = $lease['comment'] ?? $lease['host-name'] ?? 'Cliente DHCP';
                     $todos_clientes[] = $lease;
+                    $ips_vistas[$lease['address']] = true;
                 }
             }
 
             // Agregar ARP estáticas que no estén ya incluidas
             foreach ($arp_entries as $arp) {
-                if (!empty($arp['address'])) {
-                    // Verificar si ya existe por IP
-                    $existe = false;
-                    foreach ($todos_clientes as $c) {
-                        if (($c['address'] ?? '') == ($arp['address'] ?? '')) {
-                            $existe = true;
-                            break;
-                        }
-                    }
-
-                    //verificar si ya existe por MAC (en caso de que IP no esté disponible)
-                    if (!$existe) {
-                        $arp['tipo'] = 'IP Fija';
-                        $arp['mac-address'] = $arp['mac-address'] ?? 'N/A';
-                        $arp['comment'] = $arp['comment'] ?? 'IP Fija';
-                        $todos_clientes[] = $arp;
-                    }
+                if (!empty($arp['address']) && !isset($ips_vistas[$arp['address']])) {
+                    $arp['tipo'] = 'IP Fija';
+                    $arp['mac-address'] = $arp['mac-address'] ?? 'N/A';
+                    $arp['display_name'] = $arp['comment'] ?? 'IP Fija';
+                    $todos_clientes[] = $arp;
+                    $ips_vistas[$arp['address']] = true;
                 }
             }
-// Estadísticas finales
+
+            // ✅ 4. Guardar en estadísticas
             $stats['clientes_conectados'] = count($todos_clientes);
             $stats['clientes'] = $todos_clientes;
 
@@ -117,10 +104,11 @@ if (!empty($mikrotiks)) {
         }
     }
 }
+
 // Estadísticas generales desde la base de datos
 $stmt = $conn->query("SELECT COUNT(*) as total FROM clients");
 $total_clientes = $stmt->fetch()['total'];
-//es+tadísticas de servicios activos y pagos pendientes
+
 $stmt = $conn->query("SELECT COUNT(*) as total FROM servicios WHERE estado = 'activo'");
 $clientes_activos = $stmt->fetch()['total'];
 
@@ -135,8 +123,9 @@ $pagos_pendientes = $stmt->fetch()['total'];
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - Code Monkeys</title>
-    <link rel="stylesheet" href="../css/dashboard.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <!-- El CSS se carga desde archivo externo -->
+    <link rel="stylesheet" href="../css/dashboard.css">
     <style>
         /* Estilos adicionales para badges */
         .badge-info {
@@ -163,6 +152,7 @@ $pagos_pendientes = $stmt->fetch()['total'];
 
 <body>
     <div class="dashboard">
+        <!-- Sidebar -->
         <div class="sidebar">
             <div class="sidebar-header">
                 <img src="../images/logo.png" alt="Code Monkeys" class="sidebar-logo">
@@ -202,6 +192,7 @@ $pagos_pendientes = $stmt->fetch()['total'];
             </nav>
         </div>
 
+        <!-- Main Content -->
         <div class="main-content">
             <div class="top-bar">
                 <h1>Dashboard</h1>
@@ -272,7 +263,7 @@ $pagos_pendientes = $stmt->fetch()['total'];
                     </div>
                 </div>
 
-                <!-- ✅ CAMBIADO: Clientes Conectados (sin DHCP) -->
+                <!-- Clientes Conectados (DHCP + IP Fija) -->
                 <div class="stat-card">
                     <div class="stat-icon">
                         <i class="fas fa-wifi"></i>
@@ -362,14 +353,12 @@ $pagos_pendientes = $stmt->fetch()['total'];
                                     <tr>
                                         <td><?= htmlspecialchars($cliente['address'] ?? 'N/A') ?></td>
                                         <td><?= htmlspecialchars($cliente['mac-address'] ?? 'N/A') ?></td>
-                                        <td>
-                                            <?= htmlspecialchars($cliente['comment'] ?? $cliente['host-name'] ?? 'Desconocido') ?>
-                                        </td>
+                                        <td><?= htmlspecialchars($cliente['display_name'] ?? 'Desconocido') ?></td>
                                         <td>
                                             <?php if (($cliente['tipo'] ?? '') == 'IP Fija'): ?>
-                                                <span class="badge-info">IP Fija</span>
+                                                <span class="badge badge-info">IP Fija</span>
                                             <?php else: ?>
-                                                <span class="badge-success">Conectado</span>
+                                                <span class="badge badge-success">DHCP</span>
                                             <?php endif; ?>
                                         </td>
                                         <td><span class="status-active">● Activo</span></td>
